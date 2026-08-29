@@ -1,71 +1,52 @@
-# roves-run README
+# Roves Run
 
-This is the README for your extension "roves-run". After writing up a brief description, we recommend including the following sections.
+Run a web project you've already built (`dist/`, or whatever you call it) locally with the
+[Roves](https://github.com/DRincs-Productions/roves) shell, straight from VS Code — no Rust
+or Python toolchain, and nothing added to your project. The extension downloads the right
+prebuilt shell for your OS once, caches it outside your workspace, and points it at your
+`dist/` folder directly.
 
-## Features
+## How it works
 
-Describe specific features of your extension including screenshots of your extension in action. Image paths are relative to this README file.
+Click **Roves: Run** in the status bar (or run the command from the Command Palette). The
+first time, this downloads `roves_shell_<platform>[_steam].zip` from
+[Roves' GitHub releases](https://github.com/DRincs-Productions/roves/releases) for your
+platform, showing progress in the status bar, and caches it under VS Code's own extension
+storage — never inside your workspace. Every following run reuses that cached shell instantly.
 
-For example if there is an image subfolder under your extension project workspace:
-
-\!\[feature X\]\(images/feature-x.png\)
-
-> Tip: Many popular extensions utilize animations. This is an excellent way to show off your extension! We recommend short, focused animations that are easy to follow.
-
-## Requirements
-
-If you have any requirements or dependencies, add a section describing those and how to install and configure them.
+It then writes a small `launch.json` next to the cached shell binary pointing at your
+project's `dist/index.html` by absolute path, and launches it — the same mechanism a real
+`mach bundle` output uses to find its own bundled content, just pointed at your project
+directly instead. See [`src/shell.ts`](src/shell.ts) for exactly how.
 
 ## Extension Settings
 
-Include if your extension adds any VS Code settings through the `contributes.configuration` extension point.
+| Setting | Default | Description |
+| --- | --- | --- |
+| `roves-run.distFolder` | `"dist"` | Folder (relative to the workspace root) containing your built `index.html`. |
+| `roves-run.version` | `"latest"` | Roves shell version to run, e.g. `"v0.4.6"`. `"latest"` always resolves to the newest published release. |
+| `roves-run.steam` | `false` | Run the Steam-enabled shell variant instead of the plain one. |
+| `roves-run.steamAppId` | `""` | Steam App ID to run with (writes `steam_appid.txt` next to the shell binary). Only used when `roves-run.steam` is enabled. |
+| `roves-run.windowSize` | `"1280x720"` | Initial window size, as `<width>x<height>`. |
+| `roves-run.extraArgs` | `[]` | Extra command-line arguments passed through to the shell on launch. |
 
-For example:
+## Commands
 
-This extension contributes the following settings:
+- **Roves: Run** — download the configured shell if needed, then launch your `dist/` folder.
+- **Roves: Stop** — stop the currently running instance.
 
-* `myExtension.enable`: Enable/disable this extension.
-* `myExtension.thing`: Set to `blah` to do something.
+Output (stdout/stderr from the shell itself) goes to the **Roves** output channel.
 
-## Known Issues
+## Requirements
 
-Calling out known issues can help limit users opening duplicate issues against your extension.
+None — just a built project with an `index.html` somewhere. Steam builds still need Steam
+running locally if you want `steam_appid.txt` to actually resolve to anything.
 
-## Release Notes
+## Known limitations
 
-Users appreciate release notes as you update your extension.
-
-### 1.0.0
-
-Initial release of ...
-
-### 1.0.1
-
-Fixed issue #.
-
-### 1.1.0
-
-Added features X, Y, and Z.
-
----
-
-## Following extension guidelines
-
-Ensure that you've read through the extensions guidelines and follow the best practices for creating your extension.
-
-* [Extension Guidelines](https://code.visualstudio.com/api/references/extension-guidelines)
-
-## Working with Markdown
-
-You can author your README using Visual Studio Code. Here are some useful editor keyboard shortcuts:
-
-* Split the editor (`Cmd+\` on macOS or `Ctrl+\` on Windows and Linux).
-* Toggle preview (`Shift+Cmd+V` on macOS or `Shift+Ctrl+V` on Windows and Linux).
-* Press `Ctrl+Space` (Windows, Linux, macOS) to see a list of Markdown snippets.
-
-## For more information
-
-* [Visual Studio Code's Markdown Support](http://code.visualstudio.com/docs/languages/markdown)
-* [Markdown Syntax Reference](https://help.github.com/articles/markdown-basics/)
-
-**Enjoy!**
+- Downloaded shells are cached per version/platform/Steam-variant under VS Code's global
+  storage and never cleaned up automatically — delete them yourself (from the extension's
+  storage folder) if you want to reclaim disk space from old versions.
+- `roves-run.distFolder` must contain a loose (uncompressed) build — this extension doesn't
+  pack content the way `mach bundle --content-compress=auto` does; it isn't needed for a
+  local dev loop.

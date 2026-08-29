@@ -1,7 +1,7 @@
 {
   "name": "roves-run",
-  "displayName": "roves-run",
-  "description": "roves-run",
+  "displayName": "Roves Run",
+  "description": "Run a built web project locally with the Roves shell — no Rust/Python toolchain, nothing added to your project.",
   "version": "0.0.1",
   "engines": {
     "vscode": "^1.134.0"
@@ -14,10 +14,54 @@
   "contributes": {
     "commands": [
       {
-        "command": "roves-run.helloWorld",
-        "title": "Hello World"
+        "command": "roves-run.run",
+        "title": "Roves: Run",
+        "icon": "$(play)"
+      },
+      {
+        "command": "roves-run.stop",
+        "title": "Roves: Stop",
+        "icon": "$(debug-stop)"
       }
-    ]
+    ],
+    "configuration": {
+      "title": "Roves Run",
+      "properties": {
+        "roves-run.distFolder": {
+          "type": "string",
+          "default": "dist",
+          "description": "Folder (relative to the workspace root) containing your built web content — the folder with index.html."
+        },
+        "roves-run.version": {
+          "type": "string",
+          "default": "latest",
+          "description": "Roves shell version to run, e.g. \"v0.4.6\". \"latest\" always resolves to the newest published release."
+        },
+        "roves-run.steam": {
+          "type": "boolean",
+          "default": false,
+          "description": "Download and run the Steam-enabled shell variant instead of the plain one."
+        },
+        "roves-run.steamAppId": {
+          "type": "string",
+          "default": "",
+          "description": "Steam App ID to run with (writes steam_appid.txt next to the shell binary). Only used when \"Steam\" is enabled."
+        },
+        "roves-run.windowSize": {
+          "type": "string",
+          "default": "1280x720",
+          "description": "Initial window size, as <width>x<height>."
+        },
+        "roves-run.extraArgs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "description": "Extra command-line arguments passed through to the Roves shell on launch."
+        }
+      }
+    }
   },
   "scripts": {
     "vscode:prepublish": "npm run package",
@@ -37,6 +81,7 @@
     "@types/vscode": "^1.134.0",
     "@types/mocha": "^10.0.10",
     "@types/node": "24.x",
+    "@types/adm-zip": "^0.5.7",
     "typescript-eslint": "^8.61.1",
     "eslint": "^10.5.0",
     "esbuild": "^0.28.1",
@@ -44,6 +89,9 @@
     "typescript": "^6.0.3",
     "@vscode/test-cli": "^0.0.15",
     "@vscode/test-electron": "^3.0.0"
+  },
+  "dependencies": {
+    "adm-zip": "^0.5.16"
   },
   "overrides": {
     "diff": "^8.0.4",
