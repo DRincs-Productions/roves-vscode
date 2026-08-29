@@ -1,0 +1,41 @@
+name: Release
+
+# Publishes this extension to the VS Code Marketplace. Triggered by pushing a plain semver
+# tag (e.g. "0.1.0" -- no "v" prefix, unlike the engine repo's own v-prefixed tags).
+#
+# The tag's version must already match package.json's own "version" field exactly -- bump
+# that as part of the same commit you're about to tag, not after. This workflow verifies
+# that instead of silently publishing whatever package.json happens to say at tag time.
+
+on:
+  push:
+    tags:
+      - '*.*.*'
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: verify tag matches package.json's version
+        run: |
+          set -euo pipefail
+          pkg_version="$(node -p "require('./package.json').version")"
+          if [ "$GITHUB_REF_NAME" != "$pkg_version" ]; then
+            echo "::error::tag '$GITHUB_REF_NAME' does not match package.json's version '$pkg_version' -- bump package.json first, in its own commit, then tag."
+            exit 1
+          fi
+
+      - run: npm ci
+
+      - run: npm run package
+
+      - name: publish to VS Code Marketplace
+        run: npx @vscode/vsce publish -p "$VS_MARKETPLACE_TOKEN"
+        env:
+          VS_MARKETPLACE_TOKEN: ${{ secrets.VS_MARKETPLACE_TOKEN }}
