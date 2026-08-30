@@ -1,8 +1,8 @@
 {
   "name": "roves-run",
-  "displayName": "Roves Run",
+  "displayName": "Roves",
   "description": "Run a built web project locally with the Roves shell — no Rust/Python toolchain, nothing added to your project.",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "publisher": "DRincs-Productions",
   "icon": "images/icon.png",
   "repository": {
