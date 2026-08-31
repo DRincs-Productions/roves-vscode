@@ -4,6 +4,17 @@ All notable changes to the "roves-run" extension will be documented in this file
 
 Check [Keep a Changelog](http://keepachangelog.com/) for recommendations on how to structure this file.
 
+## 0.2.0
+
+- **Breaking:** replaced the `roves-run.run`/`roves-run.stop` commands, status bar item, and
+  workspace/user settings with a `"type": "roves"` debug configuration in `.vscode/launch.json`
+  instead — use VS Code's own Run and Debug UI (`F5`, a `preLaunchTask` to build first, the
+  Debug Console, the stop button) rather than this extension's own settings/commands surface.
+  It still isn't a real debugger (no breakpoints/variables/stack traces) — this only changes
+  *how* you launch, not what happens once launched. The former settings
+  (`distFolder`/`version`/`steam`/`steamAppId`/`windowSize`/`extraArgs`) are now properties of
+  the launch configuration itself; see the README for the new `launch.json` shape.
+
 ## 0.1.1
 
 - Renamed the extension's display name from "Roves Run" to just "Roves" — this extension may
