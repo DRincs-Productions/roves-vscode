@@ -29,3 +29,17 @@ export function shellBinaryName(platform: RovesPlatform): string {
 export function assetFileName(platform: RovesPlatform, steam: boolean): string {
 	return `roves_shell_${platform}${steam ? '_steam' : ''}.zip`;
 }
+
+/**
+ * Roves v0.9.0 replaced the Servo shell with a CEF player: different package layout, no
+ * `launch.json`, game served from a `game/` folder. Older tags keep the Servo flow. A tag that
+ * isn't `v<major>.<minor>.<patch>` is treated as the older generation.
+ */
+export function usesCefPlayer(tag: string): boolean {
+	const match = /^v?(\d+)\.(\d+)\.(\d+)/.exec(tag.trim());
+	if (!match) {
+		return false;
+	}
+	const [major, minor] = [Number(match[1]), Number(match[2])];
+	return major > 0 || minor >= 9;
+}

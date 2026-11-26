@@ -55,10 +55,16 @@ this downloads `roves_shell_<platform>[_steam].zip` from
 platform, showing progress in the status bar, and caches it under VS Code's own extension
 storage — never inside your workspace. Every following run reuses that cached shell instantly.
 
-It then writes a small `launch.json` (Roves' own, unrelated to VS Code's) next to the cached
-shell binary pointing at your project's `dist/index.html` by absolute path, and launches it —
-the same mechanism a real `mach bundle` output uses to find its own bundled content, just
-pointed at your project directly instead. See [`src/shell.ts`](src/shell.ts) for exactly how.
+What happens next depends on the Roves version:
+
+- **v0.9.0 and later (the CEF player, what `"latest"` resolves to):** the player serves its
+  own bundled `game/` folder, so your `dist/` is copied into the cached player (`game/` next to
+  `play.exe` or `roves-cef-linux-gate`, or `Contents/Resources/game` inside the macOS `.app`)
+  on every launch, replacing the sample game the release ships. The player keeps its normal
+  persistent profile, so saves survive between runs. See [`src/cef.ts`](src/cef.ts).
+- **Before v0.9.0 (the Servo shell):** a small `launch.json` (Roves' own, unrelated to VS
+  Code's) is written next to the cached shell binary, pointing at your project's
+  `dist/index.html` by absolute path. See [`src/shell.ts`](src/shell.ts).
 
 Stop it from the debug toolbar's stop button, same as any other debug session. The shell's own
 stdout/stderr streams into the Debug Console.
@@ -68,11 +74,11 @@ stdout/stderr streams into the Debug Console.
 | Property | Default | Description |
 | --- | --- | --- |
 | `distFolder` | `"dist"` | Folder (relative to the workspace root) containing your built `index.html`. |
-| `version` | `"latest"` | Roves shell version to run, e.g. `"v0.4.6"`. `"latest"` always resolves to the newest published release. |
+| `version` | `"latest"` | Roves version to run, e.g. `"v0.9.0"`. `"latest"` always resolves to the newest published release. v0.9.0+ runs the CEF player, older versions the Servo shell. |
 | `steam` | `false` | Run the Steam-enabled shell variant instead of the plain one. |
-| `steamAppId` | `""` | Steam App ID to run with (writes `steam_appid.txt` next to the shell binary). Only used when `steam` is enabled. |
-| `windowSize` | `"1280x720"` | Initial window size, as `<width>x<height>`. |
-| `extraArgs` | `[]` | Extra command-line arguments passed through to the shell on launch. |
+| `steamAppId` | `""` | Steam App ID to run with (writes `steam_appid.txt` next to the shell/player executable). Only used when `steam` is enabled. |
+| `windowSize` | `"1280x720"` | Initial window size, as `<width>x<height>`. Servo shell only (before v0.9.0); the CEF player ignores it. |
+| `extraArgs` | `[]` | Extra command-line arguments passed through to the shell/player on launch. |
 
 ## Requirements
 
@@ -84,5 +90,10 @@ running locally if you want `steam_appid.txt` to actually resolve to anything.
 - Downloaded shells are cached per version/platform/Steam-variant under VS Code's global
   storage and never cleaned up automatically — delete them yourself (from the extension's
   storage folder) if you want to reclaim disk space from old versions.
+- CEF player on Linux: if your distribution restricts unprivileged user namespaces (Ubuntu
+  23.10+), Chromium's sandbox needs a setuid `chrome-sandbox` in the cached player folder:
+  `sudo chown root:root chrome-sandbox && sudo chmod 4755 chrome-sandbox`.
+- CEF player on macOS: the `.app` is not code-signed as a bundle (no resource seal), so
+  replacing its `Contents/Resources/game` with your build is fine for local runs.
 - `distFolder` must contain a loose (uncompressed) build — this extension doesn't pack content
   the way `mach bundle --content-compress=auto` does; it isn't needed for a local dev loop.

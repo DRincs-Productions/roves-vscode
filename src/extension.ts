@@ -3,8 +3,10 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { ChildProcess, spawn } from 'child_process';
-import { assetDownloadUrl, downloadFile, extractZip, resolveLatestTag } from './github';
-import { currentPlatform, assetFileName } from './platform';
+import { extractZip } from './archive';
+import { ensureExecutable, findCefPlayer, replaceGameDir } from './cef';
+import { assetDownloadUrl, downloadFile, resolveLatestTag } from './github';
+import { currentPlatform, assetFileName, RovesPlatform, usesCefPlayer } from './platform';
 import { findShellBinary, removeSteamAppId, writeLaunchConfig, writeSteamAppId } from './shell';
 
 export function activate(context: vscode.ExtensionContext) {
@@ -51,7 +53,6 @@ class RovesConfigurationProvider implements vscode.DebugConfigurationProvider {
 		config.version ??= 'latest';
 		config.steam ??= false;
 		config.steamAppId ??= '';
-		config.windowSize ??= '1280x720';
 		config.extraArgs ??= [];
 		return config;
 	}
@@ -79,6 +80,12 @@ interface RovesLaunchRequestArguments {
 	steamAppId?: string;
 	windowSize?: string;
 	extraArgs?: string[];
+}
+
+/** What to spawn: the executable (run from its own folder) and its arguments. */
+interface LaunchCommand {
+	executable: string;
+	args: string[];
 }
 
 interface DapRequest {
@@ -172,9 +179,9 @@ class RovesDebugSession implements vscode.DebugAdapter {
 	private async launch(request: DapRequest): Promise<void> {
 		const args = (request.arguments ?? {}) as RovesLaunchRequestArguments;
 		try {
-			const binaryPath = await this.prepare(args);
+			const command = await this.prepare(args);
 			this.sendResponse(request);
-			this.spawnRoves(binaryPath);
+			this.spawnRoves(command);
 		} catch (error) {
 			const message = error instanceof vscode.CancellationError ? 'Cancelled.' : (error as Error).message;
 			this.sendResponse(request, undefined, false, message);
@@ -182,8 +189,11 @@ class RovesDebugSession implements vscode.DebugAdapter {
 		}
 	}
 
-	/** Resolves/downloads the shell and writes its launch config; returns the binary path. */
-	private async prepare(args: RovesLaunchRequestArguments): Promise<string> {
+	/**
+	 * Resolves/downloads the shell or player, points it at the workspace's dist folder and
+	 * returns what to spawn. Tags from v0.9.0 on ship the CEF player; older ones the Servo shell.
+	 */
+	private async prepare(args: RovesLaunchRequestArguments): Promise<LaunchCommand> {
 		const workspaceFolder = this.workspaceFolder ?? vscode.workspace.workspaceFolders?.[0];
 		if (!workspaceFolder) {
 			throw new Error('Open a folder or workspace first.');
@@ -193,7 +203,6 @@ class RovesDebugSession implements vscode.DebugAdapter {
 		const versionSetting = args.version ?? 'latest';
 		const steam = args.steam ?? false;
 		const steamAppId = (args.steamAppId ?? '').trim();
-		const windowSize = args.windowSize ?? '1280x720';
 		const extraArgs = args.extraArgs ?? [];
 
 		const distDir = path.resolve(workspaceFolder.uri.fsPath, distFolder);
@@ -206,7 +215,7 @@ class RovesDebugSession implements vscode.DebugAdapter {
 
 		const platform = currentPlatform();
 
-		const binaryPath = await vscode.window.withProgress(
+		const { tag, cacheDir } = await vscode.window.withProgress(
 			{ location: vscode.ProgressLocation.Window, title: 'Resolving Roves version…', cancellable: true },
 			async (progress, token) => {
 				const subscription = token.onCancellationRequested(() => this.cancellation.cancel());
@@ -219,9 +228,8 @@ class RovesDebugSession implements vscode.DebugAdapter {
 						platform + (steam ? '_steam' : '')
 					);
 
-					const existing = tryFindExisting(cacheDir, platform);
-					if (existing) {
-						return existing;
+					if (isExtracted(tag, cacheDir, platform)) {
+						return { tag, cacheDir };
 					}
 
 					const assetName = assetFileName(platform, steam);
@@ -247,27 +255,38 @@ class RovesDebugSession implements vscode.DebugAdapter {
 					extractZip(zipPath, cacheDir);
 					fs.rm(zipPath, { force: true }, () => undefined);
 
-					return findShellBinary(cacheDir, platform);
+					return { tag, cacheDir };
 				} finally {
 					subscription.dispose();
 				}
 			}
 		);
 
-		writeLaunchConfig(binaryPath, { distDir, windowSize, extraArgs });
+		const executable = locate(tag, cacheDir, platform);
 		if (steam && steamAppId) {
-			writeSteamAppId(binaryPath, steamAppId);
+			writeSteamAppId(executable, steamAppId);
 		} else {
-			removeSteamAppId(binaryPath);
+			removeSteamAppId(executable);
 		}
 
-		return binaryPath;
+		if (!usesCefPlayer(tag)) {
+			writeLaunchConfig(executable, { distDir, windowSize: args.windowSize ?? '1280x720', extraArgs });
+			return { executable, args: [] };
+		}
+
+		if (args.windowSize !== undefined) {
+			this.outputChannel.appendLine(`[roves] "windowSize" is ignored by the Roves ${tag} player (Servo shell only, before v0.9.0).`);
+		}
+		const player = findCefPlayer(cacheDir, platform);
+		ensureExecutable(player, platform);
+		replaceGameDir(player.gameDir, distDir);
+		return { executable, args: extraArgs };
 	}
 
-	private spawnRoves(binaryPath: string): void {
-		this.outputChannel.appendLine(`[roves] Launching ${binaryPath}`);
+	private spawnRoves({ executable, args }: LaunchCommand): void {
+		this.outputChannel.appendLine(`[roves] Launching ${[executable, ...args].join(' ')}`);
 
-		const child = spawn(binaryPath, [], { cwd: path.dirname(binaryPath) });
+		const child = spawn(executable, args, { cwd: path.dirname(executable) });
 		this.child = child;
 
 		child.stdout?.on('data', (chunk: Buffer) => this.sendEvent('output', { category: 'stdout', output: chunk.toString() }));
@@ -291,10 +310,16 @@ class RovesDebugSession implements vscode.DebugAdapter {
 	}
 }
 
-function tryFindExisting(cacheDir: string, platform: ReturnType<typeof currentPlatform>): string | undefined {
+/** The executable inside an extracted package: CEF player from v0.9.0 on, Servo shell before. */
+function locate(tag: string, cacheDir: string, platform: RovesPlatform): string {
+	return usesCefPlayer(tag) ? findCefPlayer(cacheDir, platform).executable : findShellBinary(cacheDir, platform);
+}
+
+function isExtracted(tag: string, cacheDir: string, platform: RovesPlatform): boolean {
 	try {
-		return findShellBinary(cacheDir, platform);
+		locate(tag, cacheDir, platform);
+		return true;
 	} catch {
-		return undefined;
+		return false;
 	}
 }

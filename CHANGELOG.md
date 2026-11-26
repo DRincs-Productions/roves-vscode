@@ -4,6 +4,19 @@ All notable changes to the "roves-run" extension will be documented in this file
 
 Check [Keep a Changelog](http://keepachangelog.com/) for recommendations on how to structure this file.
 
+## 0.3.0
+
+- Supports the Roves CEF player shipped from engine **v0.9.0** on (now what `"latest"`
+  resolves to), alongside the older Servo shell, which still runs for any `version` below
+  v0.9.0. The version is checked after resolving `"latest"`.
+- CEF player launch: `distFolder` is copied into the cached player's `game/` folder on every
+  launch (the `.app`'s `Contents/Resources/game` on macOS), so the player's normal persistent
+  profile is used and saves survive between runs. `steam_appid.txt` goes next to the
+  player executable (`Contents/MacOS` on macOS). `extraArgs` are passed through.
+- `windowSize` is Servo-only: the CEF player ignores it and the Output channel says so.
+- Downloads are now extracted atomically and keep Unix file modes and symlinks, so the macOS
+  and Linux executables (and Linux's `chrome-sandbox`) stay executable.
+
 ## 0.2.0
 
 - **Breaking:** replaced the `roves-run.run`/`roves-run.stop` commands, status bar item, and

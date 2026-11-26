@@ -2,7 +2,7 @@
   "name": "roves-run",
   "displayName": "Roves",
   "description": "Run a built web project locally with the Roves shell — no Rust/Python toolchain, nothing added to your project.",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "publisher": "DRincs-Productions",
   "icon": "images/icon.png",
   "repository": {
@@ -31,12 +31,12 @@
               "distFolder": {
                 "type": "string",
                 "default": "dist",
-                "description": "Folder (relative to the workspace root) containing your built web content — the folder with index.html."
+                "description": "Folder (relative to the workspace root) containing your built web content — the folder with index.html. With Roves v0.9.0+ it is copied into the cached player's game/ folder on every launch."
               },
               "version": {
                 "type": "string",
                 "default": "latest",
-                "description": "Roves shell version to run, e.g. \"v0.4.6\". \"latest\" always resolves to the newest published release."
+                "description": "Roves version to run, e.g. \"v0.9.0\". \"latest\" always resolves to the newest published release. v0.9.0 and later run the CEF player; older versions run the Servo shell."
               },
               "steam": {
                 "type": "boolean",
@@ -46,12 +46,12 @@
               "steamAppId": {
                 "type": "string",
                 "default": "",
-                "description": "Steam App ID to run with (writes steam_appid.txt next to the shell binary). Only used when \"steam\" is enabled."
+                "description": "Steam App ID to run with (writes steam_appid.txt next to the shell/player executable). Only used when \"steam\" is enabled."
               },
               "windowSize": {
                 "type": "string",
                 "default": "1280x720",
-                "description": "Initial window size, as <width>x<height>."
+                "description": "Initial window size, as <width>x<height>. Servo shell only (versions before v0.9.0); ignored by the CEF player."
               },
               "extraArgs": {
                 "type": "array",
@@ -59,7 +59,7 @@
                   "type": "string"
                 },
                 "default": [],
-                "description": "Extra command-line arguments passed through to the Roves shell on launch."
+                "description": "Extra command-line arguments passed through to the Roves shell/player on launch."
               }
             }
           }
@@ -99,6 +99,7 @@
     "pretest": "npm run compile-tests && npm run compile && npm run lint",
     "check-types": "tsc --noEmit",
     "lint": "eslint src",
+    "test:unit": "npm run compile-tests && node --test \"out/unit/*.unit.js\"",
     "test": "vscode-test"
   },
   "devDependencies": {

@@ -1,7 +1,6 @@
 import * as https from 'https';
 import * as fs from 'fs';
 import * as vscode from 'vscode';
-import AdmZip = require('adm-zip');
 
 const OWNER = 'DRincs-Productions';
 const REPO = 'roves';
@@ -106,10 +105,4 @@ export function downloadFile(
 		});
 		request.on('error', reject);
 	});
-}
-
-/** Extracts `zipPath` into `destDir` (created if missing), synchronously. */
-export function extractZip(zipPath: string, destDir: string): void {
-	fs.mkdirSync(destDir, { recursive: true });
-	new AdmZip(zipPath).extractAllTo(destDir, /* overwrite */ true);
 }
