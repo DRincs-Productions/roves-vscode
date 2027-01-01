@@ -1,13 +1,8 @@
 import * as vscode from 'vscode';
 import * as fs from 'fs';
-import * as os from 'os';
 import * as path from 'path';
 import { ChildProcess, spawn } from 'child_process';
-import { extractZip } from './archive';
-import { ensureExecutable, findCefPlayer, replaceGameDir } from './cef';
-import { assetDownloadUrl, downloadFile, resolveLatestTag } from './github';
-import { currentPlatform, assetFileName, RovesPlatform, usesCefPlayer } from './platform';
-import { findShellBinary, removeSteamAppId, writeLaunchConfig, writeSteamAppId } from './shell';
+import { preparePlayer } from './player';
 
 export function activate(context: vscode.ExtensionContext) {
 	const outputChannel = vscode.window.createOutputChannel('Roves');
@@ -78,7 +73,6 @@ interface RovesLaunchRequestArguments {
 	version?: string;
 	steam?: boolean;
 	steamAppId?: string;
-	windowSize?: string;
 	extraArgs?: string[];
 }
 
@@ -101,9 +95,8 @@ interface DapRequest {
  * project's own `.vscode/launch.json` can declare a `"type": "roves"` configuration and use
  * VS Code's ordinary Run and Debug UI (F5, the Debug Console, the stop button, a
  * `preLaunchTask`) to build and launch a game with Roves, instead of this extension
- * inventing its own settings/commands surface. `launch` does the real work (resolve/download
- * the shell, write `launch.json`/`steam_appid.txt` next to it, spawn it); `disconnect`/
- * `terminate` just kill that child process.
+ * inventing its own settings/commands surface. `launch` does the real work (`preparePlayer`,
+ * then spawn it); `disconnect`/`terminate` just kill that child process.
  */
 class RovesDebugSession implements vscode.DebugAdapter {
 	private static nextSeq = 1;
@@ -189,10 +182,7 @@ class RovesDebugSession implements vscode.DebugAdapter {
 		}
 	}
 
-	/**
-	 * Resolves/downloads the shell or player, points it at the workspace's dist folder and
-	 * returns what to spawn. Tags from v0.9.0 on ship the CEF player; older ones the Servo shell.
-	 */
+	/** Puts the workspace's build in the player (downloaded once) and returns what to spawn. */
 	private async prepare(args: RovesLaunchRequestArguments): Promise<LaunchCommand> {
 		const workspaceFolder = this.workspaceFolder ?? vscode.workspace.workspaceFolders?.[0];
 		if (!workspaceFolder) {
@@ -200,87 +190,40 @@ class RovesDebugSession implements vscode.DebugAdapter {
 		}
 
 		const distFolder = args.distFolder ?? 'dist';
-		const versionSetting = args.version ?? 'latest';
-		const steam = args.steam ?? false;
-		const steamAppId = (args.steamAppId ?? '').trim();
-		const extraArgs = args.extraArgs ?? [];
-
 		const distDir = path.resolve(workspaceFolder.uri.fsPath, distFolder);
-		const indexHtml = path.join(distDir, 'index.html');
-		if (!fs.existsSync(indexHtml)) {
+		if (!fs.existsSync(path.join(distDir, 'index.html'))) {
 			throw new Error(
 				`No index.html found in "${distFolder}" (resolved to ${distDir}). Build your project first (see this configuration's "preLaunchTask"), or fix "distFolder" in launch.json.`
 			);
 		}
 
-		const platform = currentPlatform();
-
-		const { tag, cacheDir } = await vscode.window.withProgress(
-			{ location: vscode.ProgressLocation.Window, title: 'Resolving Roves version…', cancellable: true },
-			async (progress, token) => {
-				const subscription = token.onCancellationRequested(() => this.cancellation.cancel());
-				try {
-					const tag = versionSetting === 'latest' ? await resolveLatestTag() : versionSetting;
-					const cacheDir = path.join(
-						this.context.globalStorageUri.fsPath,
-						'shells',
-						tag,
-						platform + (steam ? '_steam' : '')
-					);
-
-					if (isExtracted(tag, cacheDir, platform)) {
-						return { tag, cacheDir };
-					}
-
-					const assetName = assetFileName(platform, steam);
-					const url = assetDownloadUrl(tag, assetName);
-					const zipPath = path.join(os.tmpdir(), `roves-run-${tag}-${platform}${steam ? '-steam' : ''}.zip`);
-
-					let lastPercent = 0;
-					progress.report({ message: `Downloading ${assetName} (${tag})…` });
-					await downloadFile(
-						url,
-						zipPath,
-						(percent) => {
-							const increment = percent !== undefined ? Math.max(0, percent - lastPercent) : undefined;
-							if (percent !== undefined) {
-								lastPercent = percent;
-							}
-							progress.report({ message: `Downloading ${assetName} (${tag})…`, increment });
-						},
-						this.cancellation.token
-					);
-
-					progress.report({ message: `Extracting ${assetName}…` });
-					extractZip(zipPath, cacheDir);
-					fs.rm(zipPath, { force: true }, () => undefined);
-
-					return { tag, cacheDir };
-				} finally {
-					subscription.dispose();
-				}
+		const executable = await vscode.window.withProgress(
+			{ location: vscode.ProgressLocation.Window, title: 'Roves' },
+			(progress) => {
+				let lastPercent = -1;
+				return preparePlayer({
+					distDir,
+					version: args.version ?? 'latest',
+					steam: args.steam ?? false,
+					steamAppId: (args.steamAppId ?? '').trim(),
+					storageDir: this.context.globalStorageUri.fsPath,
+					log: (message) => this.outputChannel.appendLine(`[roves] ${message}`),
+					onStage: (stage, version) => progress.report({ message: `${stage} (${version})…` }),
+					onProgress: ({ received, total }) => {
+						const percent = total ? Math.floor((received / total) * 100) : -1;
+						if (percent !== lastPercent) {
+							lastPercent = percent;
+							progress.report({ message: `downloading ${percent}%…` });
+						}
+					},
+				});
 			}
 		);
-
-		const executable = locate(tag, cacheDir, platform);
-		if (steam && steamAppId) {
-			writeSteamAppId(executable, steamAppId);
-		} else {
-			removeSteamAppId(executable);
+		// Stopped while the player was being prepared.
+		if (this.cancellation.token.isCancellationRequested) {
+			throw new vscode.CancellationError();
 		}
-
-		if (!usesCefPlayer(tag)) {
-			writeLaunchConfig(executable, { distDir, windowSize: args.windowSize ?? '1280x720', extraArgs });
-			return { executable, args: [] };
-		}
-
-		if (args.windowSize !== undefined) {
-			this.outputChannel.appendLine(`[roves] "windowSize" is ignored by the Roves ${tag} player (Servo shell only, before v0.9.0).`);
-		}
-		const player = findCefPlayer(cacheDir, platform);
-		ensureExecutable(player, platform);
-		replaceGameDir(player.gameDir, distDir);
-		return { executable, args: extraArgs };
+		return { executable, args: args.extraArgs ?? [] };
 	}
 
 	private spawnRoves({ executable, args }: LaunchCommand): void {
@@ -307,19 +250,5 @@ class RovesDebugSession implements vscode.DebugAdapter {
 			this.sendEvent('exited', { exitCode: code ?? 0 });
 			this.sendEvent('terminated');
 		});
-	}
-}
-
-/** The executable inside an extracted package: CEF player from v0.9.0 on, Servo shell before. */
-function locate(tag: string, cacheDir: string, platform: RovesPlatform): string {
-	return usesCefPlayer(tag) ? findCefPlayer(cacheDir, platform).executable : findShellBinary(cacheDir, platform);
-}
-
-function isExtracted(tag: string, cacheDir: string, platform: RovesPlatform): boolean {
-	try {
-		locate(tag, cacheDir, platform);
-		return true;
-	} catch {
-		return false;
 	}
 }
